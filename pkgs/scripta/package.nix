@@ -58,11 +58,11 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "scripta";
-  version = "1.1.5";
+  version = "1.1.8";
 
   src = fetchurl {
     url = "https://github.com/rizzonicola/Scripta/releases/download/v${finalAttrs.version}/Scripta-linux-x64.tar.gz";
-    hash = "sha256-I4+X62thpXDYKAmtabja24tWt/NLmAbWRnPQJsg+Y0o=";
+    hash = "sha256-qlYui7WXkaqHcolY3vdmMnGvw14xexoRiogvgcY543w=";
   };
 
   nativeBuildInputs = [
