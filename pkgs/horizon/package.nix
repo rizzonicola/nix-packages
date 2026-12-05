@@ -44,7 +44,7 @@ stdenv.mkDerivation (finalAttrs: {
   version = "0.2.97";
 
   src = fetchurl {
-    url = "https://github.com/horizon-rust/horizon/releases/download/v${finalAttrs.version}/horizon-linux-x86_64.tar.gz";
+    url = "https://dl.playhorizon.dev/v${finalAttrs.version}/horizon-linux-x86_64.tar.gz";
     hash = "sha256-FuYveprJXWvniOks1ftQpWmSbSN4UxpODqOgcze3nBE=";
   };
 
