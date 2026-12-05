@@ -16,6 +16,7 @@
   libuuid,
   libvorbis,
   libwebp,
+  oniguruma,
   cargo,
   rustc,
   rustPlatform,
@@ -89,6 +90,9 @@ in
     libuuid
     libvorbis
     libwebp
+    # tokenizers' onig feature makes onig_sys link the system oniguruma; the
+    # cargo setup hook sets RUSTONIG_SYSTEM_LIBONIG and requires it.
+    oniguruma
     stdenv.cc.cc.lib
     xrt-combined
   ];
