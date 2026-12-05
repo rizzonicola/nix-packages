@@ -16,7 +16,6 @@
   libuuid,
   libvorbis,
   libwebp,
-  oniguruma,
   cargo,
   rustc,
   rustPlatform,
@@ -90,9 +89,6 @@ in
     libuuid
     libvorbis
     libwebp
-    # tokenizers' onig feature makes onig_sys link the system oniguruma; the
-    # cargo setup hook sets RUSTONIG_SYSTEM_LIBONIG and requires it.
-    oniguruma
     stdenv.cc.cc.lib
     xrt-combined
   ];
@@ -100,6 +96,13 @@ in
   postPatch = ''
     # Cargo.lock is not committed upstream; inject our copy
     cp ${./Cargo.lock} third_party/tokenizers-cpp/rust/Cargo.lock
+  '';
+
+  # nixpkgs' cargo hook forces onig_sys onto the system oniguruma, but
+  # tokenizers-cpp's CMake links the Rust staticlib without -lonig. Let
+  # onig_sys build its vendored copy, as it did on nixpkgs 26.05.
+  preBuild = ''
+    unset RUSTONIG_SYSTEM_LIBONIG
   '';
 
   # The source root stays at the top of the checkout for cargoRoot and the
