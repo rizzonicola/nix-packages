@@ -86,9 +86,12 @@ stdenv.mkDerivation (finalAttrs: {
 
     # The Dart sqlite3 package loads "libsqlite3.so" by name at runtime, so the
     # bundled library directory must be on the loader path as well.
+    # Flutter 3.50's Wayland subsurface renderer deadlocks on resize and
+    # fullscreen (flutter#196663); prefer XWayland, fall back to Wayland.
     makeWrapper $out/opt/scripta/scripta $out/bin/scripta \
       --prefix LD_LIBRARY_PATH : $out/opt/scripta/lib \
-      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs}
+      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs} \
+      --set-default GDK_BACKEND "x11,wayland"
 
     install -Dm644 ${desktopItem}/share/applications/cc.poppi.scripta.desktop \
       $out/share/applications/cc.poppi.scripta.desktop
