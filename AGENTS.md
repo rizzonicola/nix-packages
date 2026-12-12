@@ -1,46 +1,61 @@
 # AI agent instructions: personal Nix packages repository
 
-Flake with packages for x86_64-linux, on a NixOS machine. Each package lives in `pkgs/<name>/package.nix` and is discovered automatically: do not modify `flake.nix` to add one. CI builds only the packages that changed; a weekly workflow checks the upstream releases with `.github/scripts/pending-updates.sh`, runs nix-update only for the packages that are behind and opens one pull request per package. The check is skipped (and nix-update runs as before) when the package's `src` is not a GitHub release download or nix-update gets arguments such as `--url`.
+This flake provides personal packages for `x86_64-linux`. Packages live in `pkgs/<name>/package.nix` and are discovered automatically. Root flake inputs are described in `flake-inputs.json`; `flake.lock` pins their exact revisions.
 
-You have full access to the computer, git and `gh`: complete the work autonomously. If a command is not installed, use it with `nix shell nixpkgs#<package>` or `nix run nixpkgs#<package>`.
+There are three supported package types:
 
-## Task: add a package
+1. **Local Nix package**: maintain the derivation in `package.nix`.
+2. **Upstream binary release**: fetch and package a Linux release archive or AppImage.
+3. **Trusted upstream flake**: import a package derivation from an upstream flake without copying its build recipe.
 
-The user provides the project's GitHub link and, usually, the Linux x86_64 archive link (.tar.gz, .tar.xz or .zip) from a release.
+## Task: add a local or binary-release package
 
 1. If the asset link is missing, find it with `gh release view --repo OWNER/REPO --json tagName,assets` and choose the generic Linux x86_64 archive. Discard other architectures, macOS, Windows, .deb and .rpm. Use an AppImage only if there is nothing else (`templates/appimage.nix`).
-2. Download the archive to /tmp and inspect it without executing it: `tar tf` or `unzip -l`, `file`, `readelf -d` or `patchelf --print-needed`. Determine whether there is a single top-level directory, which is the main executable, which libraries are needed, whether there are .desktop files and icons, and whether it is Electron.
-3. Compute the hash: `nix store prefetch-file --json <URL>` and use the `hash` field (sha256-... format).
-4. Create the `add/<name>` branch. Copy `templates/binary-tarball.nix` to `pkgs/<name>/package.nix` and fill it in. The name is lowercase with hyphens ([a-z0-9-]). Write `version` as a literal string and use `${finalAttrs.version}` in the URL: nix-update needs it.
-5. Run `git add pkgs/<name>` (flakes ignore untracked files), then `nix build .#<name> --print-build-logs`. If auto-patchelf reports missing libraries, add them to `buildInputs` by looking up the exact name in nixpkgs (`nix search nixpkgs`, `nix-locate`): do not guess.
-6. Verify: `result/bin/<program> --version` (or `--help`) and `ldd`. For graphical apps install a `.desktop` entry and icons under `$out/share/applications` and `$out/share/icons/hicolor/...`, validate it with `desktop-file-validate`, and check that the window opens (for example under `xvfb-run`). If upstream marks the client `NoDisplay=true` and ships a separate launcher, package the launcher as the user-facing app and keep the client as the engine. If the app builds native code at runtime (mods, plugins), the FHS environment also needs a C compiler, `pkg-config` and the dev outputs of the libraries the app checks for; verify the checks inside the wrapper (`cc --version`, `pkg-config --exists <library>`, and a small compile), and add `$out/share/pkgconfig` to `PKG_CONFIG_PATH` when the dev files live there.
-7. Check for updates: `nix run nixpkgs#nix-update -- --flake <name>` must finish without errors (version already up to date). If it cannot find the upstream version, check `--help` (for example `--url` with the GitHub link). If the repository publishes several release series (nightlies, launcher, etc.), add `pkgs/<name>/nix-update-args` with one extra nix-update argument per line; the weekly workflow reads it automatically. If the package wraps another derivation (FHS environment, AppImage, symlinkJoin), keep `version` and `src` on the top-level derivation so nix-update can find and update them.
-8. Run `nix flake check --no-build`.
-9. Commit (`<name>: init <version>`), push the branch and run `gh pr create`. Follow CI with `gh pr checks --watch`: it must build only `<name>`. If it fails, read the logs (`gh run view --log-failed`), fix, push and repeat. When green, merge with `gh pr merge --squash --delete-branch`, then `git checkout main && git pull` and check that CI on `main` is green too.
-10. Reply with: package added and version, libraries added and why, what you verified and what you did not, pull request URL and the configuration.nix line (`per.<name>` inside `environment.systemPackages`).
+2. Download the archive to /tmp and inspect it without executing it: `tar tf` or `unzip -l`, `file`, `readelf -d` or `patchelf --print-needed`.
+3. Compute the hash with `nix store prefetch-file --json <URL>` and use the `hash` field.
+4. Create `pkgs/<name>/package.nix` from the appropriate template. Use a literal version and `${finalAttrs.version}` in release URLs so nix-update can update it.
+5. Build with `nix build .#<name> --print-build-logs`. Add only libraries confirmed missing by auto-patchelf.
+6. Verify the executable, dynamic dependencies, desktop entry and icons. For graphical apps, validate the `.desktop` file and check that the application opens where a display server is available.
+7. Run `nix run nixpkgs#nix-update -- --flake <name>` and `nix flake check --no-build`.
+8. Commit changes directly to `main` only after successful verification. Push-triggered CI builds affected packages and publishes successful results to Cachix.
+
+## Task: add a trusted upstream flake package
+
+Use this route only when the upstream project maintains a flake and its package output is suitable for this repository. Do not copy the upstream derivation unless there is a specific reason to patch or replace it.
+
+1. Inspect the upstream `flake.nix`, package output and `package.nix`. Confirm that the output supports `x86_64-linux`, identify the exact output attribute, inspect its license and build behavior, and select stable releases rather than development branches.
+2. Add the input to `flake-inputs.json`. Use a stable tag URL such as `github:OWNER/REPO/v1.2.3`. If the upstream flake declares a compatible `nixpkgs` input, configure it to `follows = "nixpkgs"` to share this repository's locked Nixpkgs revision.
+3. Add `pkgs/<name>/flake-source.json` with the input name, upstream GitHub repository, update track, system and output attribute.
+4. Copy `templates/flake-package.nix` to `pkgs/<name>/package.nix`. The template reads metadata and selects the configured output attribute.
+5. Run `nix flake update <input-name>`, then `nix build .#<name> --print-build-logs`. Verify derivation metadata and the package output.
+6. Commit `flake-inputs.json`, `flake.lock` and `pkgs/<name>/` directly to `main`. CI locks, builds, publishes and pins new upstream-flake declarations.
+
+The automatic updater supports `track: "github-release"`, which follows GitHub's latest stable release endpoint. Do not silently use a branch or prerelease for a package configured as stable.
 
 ## Task: update or repair a package
 
-The user gives the package name and, usually, the symptom: failing build in CI, nix-update error, app that does not start, missing library, or a specific version to install.
+1. Reproduce the problem with `nix build .#<name> --print-build-logs`. If it comes from CI, inspect the failing GitHub Actions job logs.
+2. For binary-release packages, use `nix run nixpkgs#nix-update -- --flake <name>` (or update version and hash manually after inspecting the new asset).
+3. For upstream-flake packages, update the corresponding input URL in `flake-inputs.json` and run `nix flake update <input-name>`.
+4. Rebuild the affected package and run `nix flake check --no-build`.
+5. Commit directly to `main` only after successful verification. The weekly updater also commits directly after a successful build and cache publication.
 
-1. Reproduce the problem: `nix build .#<name> --print-build-logs`. If it comes from CI, look at `gh run list --limit 5` and `gh run view <id> --log-failed`. If there is an open automatic pull request for that package (branch `auto/update-<name>`, see `gh pr list`), work directly on that branch with `gh pr checkout` instead of opening another one.
-2. To update: `nix run nixpkgs#nix-update -- --flake <name>` (or `--version <X.Y.Z>` for a specific version). If nix-update does not work, update `version` and `hash` manually (`nix store prefetch-file --json <URL>`).
-3. If the asset changed (file name, top-level directory, archive structure, executable moved), download and inspect it again as in step 2 of "add a package", then fix `url`, `sourceRoot` and `installPhase`.
-4. Typical causes: wrong hash; missing library reported by auto-patchelf (add it to `buildInputs`); library renamed or moved in nixpkgs (search for it with `nix search nixpkgs`); new runtime dependency (add it to the wrapper with `makeWrapper --prefix PATH` or `--prefix LD_LIBRARY_PATH`); asset renamed or removed upstream; major version jump with a different structure.
-5. After the fix, repeat the checks: build, `result/bin/<program> --version`, `nix run nixpkgs#nix-update -- --flake <name>` without errors, `nix flake check --no-build`.
-6. Create the `fix/<name>` branch (except for the automatic pull request case in step 1), commit (`<name>: <what you fixed>`), push, open a pull request, run `gh pr checks --watch` and merge when green, as in step 9 of "add a package".
-7. If the problem is upstream and cannot be fixed (asset removed, project abandoned, license changed), keep the current version, explain the situation and do not invent solutions.
-8. Reply with: cause of the problem, fix applied, checks performed, pull request URL.
+## CI and binary cache
+
+- GitHub Actions builds on `x86_64-linux` and uses the public Cachix cache named `nxpkgs`.
+- `CACHIX_AUTH_TOKEN` is a repository Actions secret with write access. Never print it, put it in a file, or expose it to untrusted pull-request code.
+- The public signing key is `nxpkgs.cachix.org-1:ys8VysodJiS7QRRvwJkiJqnhbF4Nw/Cli1dC+4Nza/I=`.
+- After a successful main-branch build, CI uploads the output and pins it under the package name with `--keep-revisions 3`. Each pin retains the latest three revisions and their runtime dependency closures.
+- Pull-request builds may read the public cache but must not push or create pins.
+- Cachix garbage collection is storage-limit driven. Expired/unpinned paths become eligible for collection; they are not necessarily deleted immediately.
 
 ## Rules
 
 - x86_64-linux only. Do not invent URLs, hashes or licenses: if the license is unclear, use `lib.licenses.unfree` and report it.
-- No downloads during the build: the network is available only for `fetchurl` and `fetchFromGitHub`.
-- `meta` must always be complete: description, homepage, license, platforms, mainProgram, sourceProvenance.
-- If the release contains only sources, use the language builder with `fetchFromGitHub`: `buildGoModule` (vendorHash), `rustPlatform.buildRustPackage` (cargoHash), `buildNpmPackage` (npmDepsHash), `python3Packages.buildPythonApplication`. For vendoring hashes start from `lib.fakeHash` and read the correct one from the error.
-- Electron apps: often need `wrapGAppsHook3` and libraries such as gtk3, nss, alsa-lib, libxkbcommon.
-- Archive with many files: copy everything to `$out/opt/<name>` and create the command with `makeWrapper`.
-- Stable releases only: if an upstream launcher auto-installs Nightly or pre-release builds, disable that default in the wrapper and document how to install a stable version. Never let a packaged app silently update to an unreleased build.
-- To add, update or repair packages you may commit, push, open pull requests and merge autonomously. Ask me first only if you need to modify `flake.nix`, the workflows, or packages other than the one specified.
-- `fastflowlm` is updated only by hand, following `pkgs/fastflowlm/README.md`; automatic PRs for it must be closed, not merged (`pkgs/fastflowlm/no-auto-update` keeps the weekly workflow away from it).
-- If essential information is missing, ask instead of guessing.
+- Do not download files during build phases. Network fetching belongs in Nix fetchers or locked flake inputs.
+- Keep package metadata complete. For upstream-flake derivations, preserve upstream metadata and add `sourceProvenance` if missing.
+- Electron apps often need `wrapGAppsHook3` and libraries such as gtk3, nss, alsa-lib and libxkbcommon.
+- Archives with many files should be installed under `$out/opt/<name>` and exposed with `makeWrapper`.
+- Stable package channels only. Never let a packaged app silently update to an unreleased build.
+- Do not trust an upstream-declared binary cache automatically. Add external substituters only after verifying ownership and public signing key.
+- `fastflowlm` is updated only by hand, following `pkgs/fastflowlm/README.md`; `pkgs/fastflowlm/no-auto-update` keeps the weekly updater away from it.

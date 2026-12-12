@@ -1,0 +1,8 @@
+{
+  "type": "flake",
+  "input": "strata",
+  "repository": "lgse/strata",
+  "track": "github-release",
+  "attribute": "packages.x86_64-linux.default",
+  "system": "x86_64-linux"
+}

@@ -1,4 +1,5 @@
 name: build
+
 on:
   push:
     branches: [main]
@@ -14,21 +15,41 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
       - id: pick
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          all=$(ls pkgs | jq -R . | jq -s -c .)
+          all=$(find pkgs -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | jq -R . | jq -s -c .)
+          flake_packages=$(find pkgs -mindepth 2 -maxdepth 2 -type f -name flake-source.json -printf '%h\n' | sed 's#^pkgs/##' | sort -u)
+
           if [ "$EVENT" = "workflow_dispatch" ] || ! changed=$(git diff --name-only "$BASE_SHA" HEAD 2>/dev/null); then
             echo "packages=$all" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if grep -qE '^(flake.nix|flake.lock|.github/)' <<< "$changed"; then
-            echo "packages=$all" >> "$GITHUB_OUTPUT"
-            exit 0
+
+          if grep -qE '^(flake.nix|flake-inputs.json|flake.lock|\.github/)' <<< "$changed"; then
+            picked="$all"
+          else
+            picked=$({ grep -oE '^pkgs/[^/]+' <<< "$changed" || true; } |
+              cut -d/ -f2 | sort -u |
+              while read -r p; do [[ -d "pkgs/$p" ]] && echo "$p"; done |
+              jq -R . | jq -s -c .)
           fi
-          picked=$({ grep -oE '^pkgs/[^/]+' <<< "$changed" || true; } | cut -d/ -f2 | sort -u | while read -r p; do if [ -d "pkgs/$p" ]; then echo "$p"; fi; done | jq -R . | jq -s -c .)
+
+          # New/changed upstream flake declarations are bootstrapped by
+          # update.yml, which locks, builds, publishes and pins them.
+          if [ "$EVENT" = "push" ] && grep -qE '^(flake-inputs\.json|pkgs/[^/]+/flake-source\.json)$' <<< "$changed"; then
+            picked=$(jq -r '.[]' <<< "$picked" |
+              while read -r p; do
+                if [[ -f "pkgs/$p/flake-source.json" ]]; then
+                  continue
+                fi
+                echo "$p"
+              done | jq -R . | jq -s -c .)
+          fi
+
           echo "packages=$picked" >> "$GITHUB_OUTPUT"
 
   eval:
@@ -51,11 +72,34 @@ jobs:
         package: ${{ fromJSON(needs.detect.outputs.packages) }}
     steps:
       - uses: actions/checkout@v7
+
       - uses: cachix/install-nix-action@v31
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
-      - run: nix build ".#${{ matrix.package }}" --print-build-logs
+
+      - uses: cachix/cachix-action@v18
+        with:
+          name: nxpkgs
+          authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
+          skipPush: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
+
+      - name: Build package
+        id: build
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          store_path="$(nix build ".#$PACKAGE" --no-link --print-out-paths --print-build-logs)"
+          echo "store_path=$store_path" >> "$GITHUB_OUTPUT"
+
+      - name: Publish and retain latest three revisions
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          PACKAGE: ${{ matrix.package }}
+          STORE_PATH: ${{ steps.build.outputs.store_path }}
+        run: |
+          cachix push nxpkgs "$STORE_PATH"
+          cachix pin nxpkgs "$PACKAGE" "$STORE_PATH" --keep-revisions 3
 
   ok:
     if: always()

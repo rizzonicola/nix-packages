@@ -1,8 +1,14 @@
 name: update
+
 on:
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "flake-inputs.json"
+      - "pkgs/**/flake-source.json"
 
 permissions:
   contents: write
@@ -21,23 +27,46 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
+
       - id: pending
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          EVENT_SHA: ${{ github.sha }}
         run: |
-          packages=$(.github/scripts/pending-updates.sh)
+          classic=$(.github/scripts/pending-updates.sh)
+          flakes=$(.github/scripts/pending-flake-updates.sh)
+
+          # A direct edit to a flake declaration is also a request to refresh
+          # and verify that package, even when its release tag did not change.
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            if [[ "$EVENT_BEFORE" =~ ^[0-9a-f]{40}$ ]] && \
+               git cat-file -e "$EVENT_BEFORE^{commit}" 2>/dev/null; then
+              changed=$(git diff --name-only "$EVENT_BEFORE" "$EVENT_SHA")
+              if grep -qx 'flake-inputs.json' <<< "$changed"; then
+                changed_flakes=$(find pkgs -mindepth 2 -maxdepth 2 -name flake-source.json -printf '%h\n' | sed 's#^pkgs/##')
+              else
+                changed_flakes=$(grep -oE '^pkgs/[^/]+/flake-source\.json$' <<< "$changed" | cut -d/ -f2 | sort -u || true)
+              fi
+              extra=$(printf '%s\n' "$changed_flakes" | jq -R . | jq -s -c 'map(select(length > 0))')
+              flakes=$(jq -cn --argjson a "$flakes" --argjson b "$extra" '$a + $b | unique')
+            fi
+          fi
+
+          packages=$(jq -cn --argjson a "$classic" --argjson b "$flakes" '$a + $b | unique')
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
           if [ "$packages" = "[]" ]; then
             echo "All packages are up to date." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "Packages to update: \`$packages\`" >> "$GITHUB_STEP_SUMMARY"
+            echo "Packages to update: `$packages`" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   update:
     needs: check
     if: needs.check.outputs.packages != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -47,36 +76,57 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
+
       - uses: cachix/install-nix-action@v31
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
-      - name: Update
+
+      - uses: cachix/cachix-action@v18
+        with:
+          name: nxpkgs
+          authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
+
+      - name: Update upstream source
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           package="pkgs/${{ matrix.package }}"
-          if [[ -f "$package/nix-update-args" ]]; then
-            readarray -t args < "$package/nix-update-args"
-            nix run nixpkgs#nix-update -- --flake "${{ matrix.package }}" "${args[@]}"
+          if [[ -f "$package/flake-source.json" ]]; then
+            .github/scripts/update-flakes.sh "${{ matrix.package }}"
           else
-            nix run nixpkgs#nix-update -- --flake "${{ matrix.package }}"
+            if [[ -f "$package/nix-update-args" ]]; then
+              readarray -t args < "$package/nix-update-args"
+              nix run nixpkgs#nix-update -- --flake "${{ matrix.package }}" "${args[@]}"
+            else
+              nix run nixpkgs#nix-update -- --flake "${{ matrix.package }}"
+            fi
           fi
-      - name: Build only this package
+
+      - name: Build package
+        id: build
+        env:
+          PACKAGE: ${{ matrix.package }}
         run: |
-          if git diff --quiet; then
-            echo "No updates"
-          else
-            nix build ".#${{ matrix.package }}" --print-build-logs
-          fi
+          store_path="$(nix build ".#$PACKAGE" --no-link --print-out-paths --print-build-logs)"
+          echo "store_path=$store_path" >> "$GITHUB_OUTPUT"
+
+      - name: Publish and retain latest three revisions
+        env:
+          PACKAGE: ${{ matrix.package }}
+          STORE_PATH: ${{ steps.build.outputs.store_path }}
+        run: |
+          cachix push nxpkgs "$STORE_PATH"
+          cachix pin nxpkgs "$PACKAGE" "$STORE_PATH" --keep-revisions 3
+
       - name: Commit and push
         run: |
           if git diff --quiet; then
-            echo "No updates"
+            echo "No repository changes"
             exit 0
           fi
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+users.noreply.github.com"
           git add -A
-          git commit -m "${{ matrix.package }}: automatic update"
+          git commit -m "${{ matrix.package }}: automatic update [skip ci]"
           git push origin HEAD:main

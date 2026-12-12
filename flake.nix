@@ -1,26 +1,28 @@
 {
-  description = "My personal Nix packages";
+  description = "My personal Nix packages for x86_64-linux";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs = builtins.fromJSON (builtins.readFile ./flake-inputs.json);
 
   outputs =
-    { nixpkgs, ... }:
+    inputs@{ nixpkgs, ... }:
     let
       system = "x86_64-linux";
-      lib = nixpkgs.lib;
+      externalInputs = builtins.removeAttrs inputs [ "self" "nixpkgs" ];
+
+      mkPackages =
+        packagePkgs:
+        packagePkgs.lib.filesystem.packagesFromDirectoryRecursive {
+          callPackage = packagePkgs.lib.callPackageWith (packagePkgs // externalInputs);
+          directory = ./pkgs;
+        };
+
       pkgs = import nixpkgs {
         inherit system;
         config.allowUnfree = true;
       };
-      mkPackages =
-        callPackage:
-        lib.filesystem.packagesFromDirectoryRecursive {
-          inherit callPackage;
-          directory = ./pkgs;
-        };
     in
     {
-      packages.${system} = mkPackages pkgs.callPackage;
-      overlays.default = final: _prev: mkPackages final.callPackage;
+      packages.${system} = mkPackages pkgs;
+      overlays.default = final: _prev: mkPackages final;
     };
 }
