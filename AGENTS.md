@@ -1,6 +1,6 @@
 # AI agent instructions: personal Nix packages repository
 
-This flake provides personal packages for `x86_64-linux`. Packages live in `pkgs/<name>/package.nix` and are discovered automatically. Root flake inputs are declared literally in `flake.nix` and pinned in `flake.lock`.
+This flake provides personal packages for `x86_64-linux`. Packages live in `pkgs/<name>/package.nix` and are discovered automatically. Root flake inputs are declared literally in `flake.nix` and pinned in `flake.lock`. The weekly updater opens a pull request for each outdated local or binary-release package, and commits trusted upstream-flake updates directly to `main` after a successful build and cache publication.
 
 There are three supported package types:
 
@@ -17,7 +17,7 @@ There are three supported package types:
 5. Build with `nix build .#<name> --print-build-logs`. Add only libraries confirmed missing by auto-patchelf.
 6. Verify the executable, dynamic dependencies, desktop entry and icons. For graphical apps, validate the `.desktop` file and check that the application opens where a display server is available.
 7. Run `nix run nixpkgs#nix-update -- --flake <name>` and `nix flake check --no-build`.
-8. Commit changes directly to `main` only after successful verification. Push-triggered CI builds affected packages and publishes successful results to Cachix.
+8. Only after successful verification, create the `add/<name>` branch, commit (`<name>: init <version>`), push it and open a pull request with `gh pr create`. CI builds only the affected package: follow it with `gh pr checks --watch`, fix and push again if it fails, then merge with `gh pr merge --squash --delete-branch`.
 
 ## Task: add a trusted upstream flake package
 
@@ -48,7 +48,7 @@ Use this route only when the upstream project maintains a flake and its package 
 2. For binary-release packages, use `nix run nixpkgs#nix-update -- --flake <name>` (or update version and hash manually after inspecting the new asset).
 3. For upstream-flake packages, update the corresponding release through `pkgs/<name>/flake-source.json`; the workflow updates the input declaration and lock file.
 4. Rebuild the affected package and run `nix flake check --no-build`.
-5. Commit directly to `main` only after successful verification. The weekly updater also commits directly after a successful build and cache publication.
+5. For local and binary-release packages, create the `fix/<name>` branch, commit, push, open a pull request and merge it once CI is green. For upstream-flake packages, commit and push directly to `main` after successful verification.
 
 ## CI and binary cache
 
@@ -68,4 +68,5 @@ Use this route only when the upstream project maintains a flake and its package 
 - Archives with many files should be installed under `$out/opt/<name>` and exposed with `makeWrapper`.
 - Stable package channels only. Never let a packaged app silently update to an unreleased build.
 - Do not trust an upstream-declared binary cache automatically. Add external substituters only after verifying ownership and public signing key.
+- Ask before modifying `flake.nix`, the workflows, or packages other than the one specified.
 - `fastflowlm` is updated only by hand, following `pkgs/fastflowlm/README.md`; `pkgs/fastflowlm/no-auto-update` keeps the weekly updater away from it.

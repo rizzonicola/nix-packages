@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: update
@@ -59,7 +60,7 @@ jobs:
           if [ "$packages" = "[]" ]; then
             echo "All packages are up to date." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "Packages to update: `$packages`" >> "$GITHUB_STEP_SUMMARY"
+            echo "Packages to update: $packages" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   update:
@@ -86,15 +87,20 @@ jobs:
         with:
           name: nxpkgs
           authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
+          # Classic packages are published only after their PR is merged.
+          skipPush: ${{ hashFiles(format('pkgs/{0}/flake-source.json', matrix.package)) == '' }}
 
       - name: Update upstream source
+        id: update
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           package="pkgs/${{ matrix.package }}"
           if [[ -f "$package/flake-source.json" ]]; then
+            echo "kind=flake" >> "$GITHUB_OUTPUT"
             .github/scripts/update-flakes.sh "${{ matrix.package }}"
           else
+            echo "kind=classic" >> "$GITHUB_OUTPUT"
             if [[ -f "$package/nix-update-args" ]]; then
               readarray -t args < "$package/nix-update-args"
               nix run nixpkgs#nix-update -- --flake "${{ matrix.package }}" "${args[@]}"
@@ -112,6 +118,7 @@ jobs:
           echo "store_path=$store_path" >> "$GITHUB_OUTPUT"
 
       - name: Publish and retain latest three revisions
+        if: steps.update.outputs.kind == 'flake'
         env:
           PACKAGE: ${{ matrix.package }}
           STORE_PATH: ${{ steps.build.outputs.store_path }}
@@ -119,7 +126,8 @@ jobs:
           cachix push nxpkgs "$STORE_PATH"
           cachix pin nxpkgs "$PACKAGE" "$STORE_PATH" --keep-revisions 3
 
-      - name: Commit and push
+      - name: Commit flake update and push
+        if: steps.update.outputs.kind == 'flake'
         run: |
           if git diff --quiet; then
             echo "No repository changes"
@@ -130,3 +138,11 @@ jobs:
           git add -A
           git commit -m "${{ matrix.package }}: automatic update [skip ci]"
           git push origin HEAD:main
+
+      - uses: peter-evans/create-pull-request@v8
+        if: steps.update.outputs.kind == 'classic'
+        with:
+          branch: auto/update-${{ matrix.package }}
+          commit-message: "${{ matrix.package }}: automatic update"
+          title: "${{ matrix.package }}: automatic update"
+          delete-branch: true
