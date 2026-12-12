@@ -5,7 +5,6 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     strata.url = "github:lgse/strata/v1.3.1";
-    strata.inputs.nixpkgs.follows = "nixpkgs";
   };
 
   outputs =

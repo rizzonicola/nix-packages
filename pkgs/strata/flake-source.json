@@ -4,8 +4,5 @@
   "repository": "lgse/strata",
   "track": "github-release",
   "attribute": "packages.x86_64-linux.default",
-  "system": "x86_64-linux",
-  "follows": {
-    "nixpkgs": "nixpkgs"
-  }
+  "system": "x86_64-linux"
 }

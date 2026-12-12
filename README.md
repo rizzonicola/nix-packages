@@ -86,6 +86,8 @@ For a project that already maintains a Nix flake:
 3. Commit the new package metadata. The push-triggered updater adds the literal input declaration to `flake.nix`, locks the selected stable release, builds the package, publishes it to Cachix and creates/updates its three-revision pin.
 4. The updater follows GitHub's latest stable release for entries with `track: "github-release"`. It never follows a development branch or prerelease for a stable package.
 
+An upstream `follows` mapping is optional: use it only when the upstream package is compatible with the exact dependency revision locked by this repository. Otherwise, leave the input independent so Nix can preserve the upstream flake's own locked dependency graph (for example, when it requires a newer compiler).
+
 ## Automation
 
 - `update.yml` checks upstream releases weekly and bootstraps newly added upstream-flake declarations.

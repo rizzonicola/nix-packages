@@ -33,14 +33,11 @@ Use this route only when the upstream project maintains a flake and its package 
      "repository": "OWNER/REPO",
      "track": "github-release",
      "attribute": "packages.x86_64-linux.default",
-     "system": "x86_64-linux",
-     "follows": {
-       "nixpkgs": "nixpkgs"
-     }
+     "system": "x86_64-linux"
    }
    ```
 
-   The `follows` object is optional. It should contain only compatible input mappings verified from the upstream flake.
+   An optional `follows` object can map upstream inputs to root inputs. Use it only after confirming that the upstream derivation works with the exact root revisions. Otherwise preserve the upstream flake's own locked dependency graph; this is important when upstream requires a newer Rust or other compiler than the root Nixpkgs provides.
 3. Copy `templates/flake-package.nix` to `pkgs/<name>/package.nix`.
 4. Commit the new package files directly to `main`. The push-triggered updater adds or updates the literal input declaration in `flake.nix`, runs `nix flake update <input-name>`, builds the package and publishes it to Cachix.
 5. Verify the package metadata and resulting derivation. The updater follows GitHub's latest stable release endpoint and does not silently follow a development branch or prerelease.
