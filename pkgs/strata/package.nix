@@ -3,7 +3,9 @@
 let
   source = builtins.fromJSON (builtins.readFile ./flake-source.json);
   upstream = builtins.getAttr source.input args;
-  package = builtins.foldl' builtins.getAttr upstream (lib.splitString "." source.attribute);
+  package = builtins.foldl' (attrs: name: builtins.getAttr name attrs)
+    upstream
+    (lib.splitString "." source.attribute);
 in
 package.overrideAttrs (old: {
   meta = (old.meta or { }) // {

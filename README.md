@@ -81,12 +81,10 @@ Create `pkgs/<name>/package.nix` (lowercase name, letters, numbers and hyphens o
 
 For a project that already maintains a Nix flake:
 
-1. Add its input to `flake-inputs.json`, pinned to a stable release tag. Give the input a unique name. If the upstream flake has a compatible `nixpkgs` input, make it follow this repository's `nixpkgs` input.
-2. Add `pkgs/<name>/flake-source.json` with the input name, GitHub repository, update track, system and package attribute.
-3. Copy `templates/flake-package.nix` to `pkgs/<name>/package.nix`.
-4. Run `nix flake update <input>` and `nix build .#<name>`.
-
-The weekly updater follows GitHub's latest stable release for entries with `track: "github-release"`. It updates only the relevant input, builds the package, publishes it to Cachix, updates its three-revision pin and commits successful updates directly to `main`.
+1. Add `pkgs/<name>/flake-source.json` with its unique input name, GitHub repository, update track, system, output attribute and optional compatible input `follows` mappings.
+2. Copy `templates/flake-package.nix` to `pkgs/<name>/package.nix`.
+3. Commit the new package metadata. The push-triggered updater adds the literal input declaration to `flake.nix`, locks the selected stable release, builds the package, publishes it to Cachix and creates/updates its three-revision pin.
+4. The updater follows GitHub's latest stable release for entries with `track: "github-release"`. It never follows a development branch or prerelease for a stable package.
 
 ## Automation
 

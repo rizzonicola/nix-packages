@@ -1,7 +1,11 @@
 {
   description = "My personal Nix packages for x86_64-linux";
 
-  inputs = builtins.fromJSON (builtins.readFile ./flake-inputs.json);
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    strata.url = "github:lgse/strata/v1.3.1";
+    strata.inputs.nixpkgs.follows = "nixpkgs";
+  };
 
   outputs =
     inputs@{ nixpkgs, ... }:

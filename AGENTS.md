@@ -1,6 +1,6 @@
 # AI agent instructions: personal Nix packages repository
 
-This flake provides personal packages for `x86_64-linux`. Packages live in `pkgs/<name>/package.nix` and are discovered automatically. Root flake inputs are described in `flake-inputs.json`; `flake.lock` pins their exact revisions.
+This flake provides personal packages for `x86_64-linux`. Packages live in `pkgs/<name>/package.nix` and are discovered automatically. Root flake inputs are declared literally in `flake.nix` and pinned in `flake.lock`.
 
 There are three supported package types:
 
@@ -24,19 +24,32 @@ There are three supported package types:
 Use this route only when the upstream project maintains a flake and its package output is suitable for this repository. Do not copy the upstream derivation unless there is a specific reason to patch or replace it.
 
 1. Inspect the upstream `flake.nix`, package output and `package.nix`. Confirm that the output supports `x86_64-linux`, identify the exact output attribute, inspect its license and build behavior, and select stable releases rather than development branches.
-2. Add the input to `flake-inputs.json`. Use a stable tag URL such as `github:OWNER/REPO/v1.2.3`. If the upstream flake declares a compatible `nixpkgs` input, configure it to `follows = "nixpkgs"` to share this repository's locked Nixpkgs revision.
-3. Add `pkgs/<name>/flake-source.json` with the input name, upstream GitHub repository, update track, system and output attribute.
-4. Copy `templates/flake-package.nix` to `pkgs/<name>/package.nix`. The template reads metadata and selects the configured output attribute.
-5. Run `nix flake update <input-name>`, then `nix build .#<name> --print-build-logs`. Verify derivation metadata and the package output.
-6. Commit `flake-inputs.json`, `flake.lock` and `pkgs/<name>/` directly to `main`. CI locks, builds, publishes and pins new upstream-flake declarations.
+2. Add `pkgs/<name>/flake-source.json` with the following fields:
 
-The automatic updater supports `track: "github-release"`, which follows GitHub's latest stable release endpoint. Do not silently use a branch or prerelease for a package configured as stable.
+   ```json
+   {
+     "type": "flake",
+     "input": "input-name",
+     "repository": "OWNER/REPO",
+     "track": "github-release",
+     "attribute": "packages.x86_64-linux.default",
+     "system": "x86_64-linux",
+     "follows": {
+       "nixpkgs": "nixpkgs"
+     }
+   }
+   ```
+
+   The `follows` object is optional. It should contain only compatible input mappings verified from the upstream flake.
+3. Copy `templates/flake-package.nix` to `pkgs/<name>/package.nix`.
+4. Commit the new package files directly to `main`. The push-triggered updater adds or updates the literal input declaration in `flake.nix`, runs `nix flake update <input-name>`, builds the package and publishes it to Cachix.
+5. Verify the package metadata and resulting derivation. The updater follows GitHub's latest stable release endpoint and does not silently follow a development branch or prerelease.
 
 ## Task: update or repair a package
 
 1. Reproduce the problem with `nix build .#<name> --print-build-logs`. If it comes from CI, inspect the failing GitHub Actions job logs.
 2. For binary-release packages, use `nix run nixpkgs#nix-update -- --flake <name>` (or update version and hash manually after inspecting the new asset).
-3. For upstream-flake packages, update the corresponding input URL in `flake-inputs.json` and run `nix flake update <input-name>`.
+3. For upstream-flake packages, update the corresponding release through `pkgs/<name>/flake-source.json`; the workflow updates the input declaration and lock file.
 4. Rebuild the affected package and run `nix flake check --no-build`.
 5. Commit directly to `main` only after successful verification. The weekly updater also commits directly after a successful build and cache publication.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update a trusted upstream flake input to its latest stable GitHub release.
+# Add or update one trusted upstream flake input from its latest stable GitHub release.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -34,14 +34,56 @@ case "$track" in
 esac
 
 target_url="github:$repository/$latest"
-current_url=$(jq -er --arg input "$input" '.[$input].url // empty' flake-inputs.json)
 
-if [[ "$current_url" != "$target_url" ]]; then
-  tmp=$(mktemp)
-  jq --arg input "$input" --arg url "$target_url" '.[$input].url = $url' \
-    flake-inputs.json > "$tmp"
-  mv "$tmp" flake-inputs.json
-  echo "$pkg: updated $input to $target_url"
-fi
+python3 - "$config" "$input" "$target_url" <<'PY'
+import json
+import re
+import sys
+from pathlib import Path
+
+config_path, input_name, target_url = sys.argv[1:]
+config = json.loads(Path(config_path).read_text())
+follows = config.get("follows", {})
+path = Path("flake.nix")
+text = path.read_text()
+
+url_pattern = re.compile(
+    rf'(?m)^([ \t]*){re.escape(input_name)}\.url\s*=\s*"[^"]*";[ \t]*$'
+)
+matches = list(url_pattern.finditer(text))
+
+if len(matches) > 1:
+    raise SystemExit(f"flake.nix declares {input_name}.url more than once")
+
+if matches:
+    text = url_pattern.sub(lambda m: f'{m.group(1)}{input_name}.url = "{target_url}";', text, count=1)
+else:
+    input_block = re.search(r'(?ms)^([ \t]*)inputs\s*=\s*\{\n(.*?)^([ \t]*)\};', text)
+    if not input_block:
+        raise SystemExit("Could not find the literal inputs = { ... }; block in flake.nix")
+    indent = input_block.group(1) + "  "
+    lines = [f'{indent}{input_name}.url = "{target_url}";']
+    text = text[:input_block.start(3)] + "\n".join(lines) + "\n" + text[input_block.start(3):]
+
+for child, target in follows.items():
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", child) or not re.fullmatch(r"[A-Za-z0-9_./-]+", target):
+        raise SystemExit(f"Invalid follows mapping: {child} -> {target}")
+    pattern = re.compile(
+        rf'(?m)^([ \t]*){re.escape(input_name)}\.inputs\.{re.escape(child)}\.follows\s*=\s*"[^"]*";[ \t]*$'
+    )
+    count = len(list(pattern.finditer(text)))
+    line = f'    {input_name}.inputs.{child}.follows = "{target}";'
+    if count > 1:
+        raise SystemExit(f"flake.nix declares {input_name}.inputs.{child}.follows more than once")
+    if count == 1:
+        text = pattern.sub(lambda m: f'{m.group(1)}{input_name}.inputs.{child}.follows = "{target}";', text, count=1)
+    else:
+        url_line = re.search(rf'(?m)^([ \t]*){re.escape(input_name)}\.url\s*=.*;$', text)
+        if not url_line:
+            raise SystemExit(f"Could not find generated {input_name}.url line")
+        text = text[:url_line.end()] + "\n" + line + text[url_line.end():]
+
+path.write_text(text)
+PY
 
 nix flake update "$input"

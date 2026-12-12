@@ -12,6 +12,7 @@ for config in pkgs/*/flake-source.json; do
   input=$(jq -er '.input' "$config")
   repository=$(jq -er '.repository' "$config")
   track=$(jq -r '.track // "github-release"' "$config")
+  [[ "$input" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "$pkg: invalid input name" >&2; exit 1; }
 
   case "$track" in
     github-release)
@@ -27,7 +28,8 @@ for config in pkgs/*/flake-source.json; do
   esac
 
   target_url="github:$repository/$latest"
-  current_url=$(jq -r --arg input "$input" '.[$input].url // empty' flake-inputs.json)
+  current_url=$(grep -m1 -E "^[[:space:]]*$input\.url[[:space:]]*=" flake.nix |
+    sed -E 's/^[[:space:]]*[^=]+=[[:space:]]*"([^"]+)";.*/\1/' || true)
   locked_ref=$(jq -r --arg input "$input" '.nodes[$input].original.ref // empty' flake.lock)
   locked_rev=$(jq -r --arg input "$input" '.nodes[$input].locked.rev // empty' flake.lock)
 
@@ -39,4 +41,8 @@ for config in pkgs/*/flake-source.json; do
   fi
 done
 
-printf '%s\n' "${pending[@]}" | jq -R . | jq -s -c .
+if (("${#pending[@]}" == 0)); then
+  echo '[]'
+else
+  printf '%s\n' "${pending[@]}" | jq -R . | jq -s -c .
+fi

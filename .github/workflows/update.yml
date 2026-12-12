@@ -7,7 +7,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "flake-inputs.json"
+      - "flake.nix"
       - "pkgs/**/flake-source.json"
 
 permissions:
@@ -38,13 +38,13 @@ jobs:
           classic=$(.github/scripts/pending-updates.sh)
           flakes=$(.github/scripts/pending-flake-updates.sh)
 
-          # A direct edit to a flake declaration is also a request to refresh
-          # and verify that package, even when its release tag did not change.
+          # A direct edit to flake.nix or one package's source metadata is
+          # also a request to refresh and verify those upstream-flake packages.
           if [[ "$EVENT_NAME" == "push" ]]; then
             if [[ "$EVENT_BEFORE" =~ ^[0-9a-f]{40}$ ]] && \
                git cat-file -e "$EVENT_BEFORE^{commit}" 2>/dev/null; then
               changed=$(git diff --name-only "$EVENT_BEFORE" "$EVENT_SHA")
-              if grep -qx 'flake-inputs.json' <<< "$changed"; then
+              if grep -qx 'flake.nix' <<< "$changed"; then
                 changed_flakes=$(find pkgs -mindepth 2 -maxdepth 2 -name flake-source.json -printf '%h\n' | sed 's#^pkgs/##')
               else
                 changed_flakes=$(grep -oE '^pkgs/[^/]+/flake-source\.json$' <<< "$changed" | cut -d/ -f2 | sort -u || true)
@@ -126,7 +126,7 @@ jobs:
             exit 0
           fi
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -m "${{ matrix.package }}: automatic update [skip ci]"
           git push origin HEAD:main
