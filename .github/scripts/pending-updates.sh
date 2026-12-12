@@ -60,7 +60,7 @@ needs_update() {
   fi
   repo=$(sed -E 's#^.*github\.com/([^/]+/[^/]+)/releases/download/.*$#\1#' <<<"$url")
   tag_template=$(sed -E 's#^.*/releases/download/([^/]+).*$#\1#' <<<"$url")
-  prefix=${tag_template%%${*}
+  prefix=$(sed 's/\${.*//' <<<"$tag_template")
 
   local regex="" i
   for i in "${!args[@]}"; do

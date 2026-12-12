@@ -1,6 +1,7 @@
 {
   description = "My personal Nix packages for x86_64-linux";
 
+  # The updater manages stable upstream inputs in this literal block.
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     strata.url = "github:lgse/strata/v1.3.1";
