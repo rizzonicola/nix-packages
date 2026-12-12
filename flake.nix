@@ -16,7 +16,9 @@
       mkPackages =
         packagePkgs:
         packagePkgs.lib.filesystem.packagesFromDirectoryRecursive {
-          callPackage = packagePkgs.lib.callPackageWith (packagePkgs // externalInputs);
+          callPackage = packagePkgs.lib.callPackageWith (
+            packagePkgs // { upstreamFlakes = externalInputs; }
+          );
           directory = ./pkgs;
         };
 

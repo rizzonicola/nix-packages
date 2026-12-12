@@ -1,8 +1,8 @@
-{ lib, ... }@args:
+{ lib, upstreamFlakes, ... }:
 
 let
   source = builtins.fromJSON (builtins.readFile ./flake-source.json);
-  upstream = builtins.getAttr source.input args;
+  upstream = builtins.getAttr source.input upstreamFlakes;
   package = builtins.foldl' (attrs: name: builtins.getAttr name attrs)
     upstream
     (lib.splitString "." source.attribute);
