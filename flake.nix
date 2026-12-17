@@ -26,9 +26,18 @@
         inherit system;
         config.allowUnfree = true;
       };
+
+      # CuteFish is vendored and pinned under cutefish/ (outside pkgs/, so the
+      # automatic update workflow never touches it).
+      cutefishPackages =
+        packagePkgs:
+        packagePkgs.lib.filterAttrs
+          (_: v: builtins.isAttrs v && (v.type or null) == "derivation")
+          (packagePkgs.callPackage ./cutefish/pkgs/desktops/cutefish/scope.nix { });
     in
     {
-      packages.${system} = mkPackages pkgs;
-      overlays.default = final: _prev: mkPackages final;
+      packages.${system} = mkPackages pkgs // cutefishPackages pkgs;
+      overlays.default = final: _prev: mkPackages final // cutefishPackages final;
+      nixosModules.cutefish = ./cutefish/modules/cutefish.nix;
     };
 }

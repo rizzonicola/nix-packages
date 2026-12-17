@@ -1,0 +1,82 @@
+--- a/src/base/paths.cpp	2026-11-14 02:21:15.719554135 +1100
++++ b/src/base/paths.cpp	2026-11-14 02:21:15.787553811 +1100
+@@ -3,6 +3,7 @@
+ 
+ #include "base/paths.h"
+ 
++#include <cstdlib>
+ #include <optional>
+ #include <pwd.h>
+ #include <regex>
+@@ -12,6 +13,27 @@
+ 
+ namespace cutefish::base::paths {
+ 
++// XDG lists are colon-separated. Empty entries are skipped.
++static std::vector<std::string> splitColon(const char *value)
++{
++    std::vector<std::string> parts;
++    if (!value || !*value)
++        return parts;
++    const std::string text(value);
++    size_t start = 0;
++    while (start <= text.size()) {
++        size_t end = text.find(':', start);
++        if (end == std::string::npos)
++            end = text.size();
++        if (end > start)
++            parts.push_back(text.substr(start, end - start));
++        if (end == text.size())
++            break;
++        start = end + 1;
++    }
++    return parts;
++}
++
+ std::string home()
+ {
+     static const std::string directory = [] {
+@@ -52,6 +74,9 @@
+ 
+ std::vector<std::string> dataDirectories()
+ {
++    const std::vector<std::string> fromEnv = splitColon(std::getenv("XDG_DATA_DIRS"));
++    if (!fromEnv.empty())
++        return fromEnv;
+     // Where Flatpak exports its installed applications' entries and icons,
+     // ahead of the system's as Flatpak orders them. Snap exports its entries
+     // and icons under /var/lib/snapd/desktop, after the system's directories.
+@@ -61,6 +86,9 @@
+ 
+ std::vector<std::string> configDirectories()
+ {
++    const std::vector<std::string> fromEnv = splitColon(std::getenv("XDG_CONFIG_DIRS"));
++    if (!fromEnv.empty())
++        return fromEnv;
+     return {"/etc/xdg"};
+ }
+ 
+@@ -127,14 +155,20 @@
+     if (program.find('/') != std::string::npos)
+         return access(program.c_str(), X_OK) == 0 ? program : std::string();
+ 
+-    const std::string directories[] = {home() + "/.local/bin", "/usr/local/sbin", "/usr/local/bin",
+-                                       "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/snap/bin"};
++    std::vector<std::string> directories = splitColon(std::getenv("PATH"));
++    if (directories.empty()) {
++        directories = {"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/snap/bin"};
++    }
++    // NixOS keeps system executables in the system profile, and the session is
++    // the process that starts the rest of the desktop.
++    directories.insert(directories.begin(), home() + "/.local/bin");
++    directories.push_back("/run/current-system/sw/bin");
+     for (const std::string& directory : directories) {
+         const std::string path = directory + "/" + program;
+         if (access(path.c_str(), X_OK) == 0)
+             return path;
+     }
+-    return {};
++    return std::string();
+ }
+ 
+ } // namespace cutefish::base::paths
