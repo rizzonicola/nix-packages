@@ -4,7 +4,7 @@
   # The updater manages stable upstream inputs in this literal block.
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    strata.url = "github:lgse/strata/v1.5.0";
+    strata.url = "github:lgse/strata/v1.5.1";
   };
 
   outputs =
