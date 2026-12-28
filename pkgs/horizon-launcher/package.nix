@@ -170,11 +170,11 @@ stdenvNoCC.mkDerivation (finalAttrs:
   in
   {
     pname = "horizon-launcher";
-    version = "0.2.111";
+    version = "0.2.149";
 
     src = fetchurl {
       url = "https://github.com/horizon-rust/horizon/releases/download/launcher@${finalAttrs.version}/horizon-launcher-linux-x86_64.tar.gz";
-      hash = "sha256-h9hGuApIF+aFSCNNfMGUS4j78foRxyQ+svtbmY7TmyE=";
+      hash = "sha256-16Efm3Hg7nJh8eA0zcBA+ZQrcOOAFO+UMhPb3/2ytJs=";
     };
 
     dontUnpack = true;
